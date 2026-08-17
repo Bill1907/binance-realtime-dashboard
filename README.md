@@ -19,7 +19,7 @@ Binance ──> collector ──> SQLite WAL <── Next web <── browser
 
 collector가 상류 연결, 복구, 쓰기를 모두 소유하므로 collector가 실패하거나 재시작되어도 UI는 마지막으로 커밋된 데이터를 계속 표시할 수 있습니다. 한 대의 호스트에서 collector writer 하나와 Next.js reader들이 같은 파일을 공유하는 구조이므로 SQLite WAL을 선택했습니다. 별도 데이터베이스 서비스 없이도 쓰기 중 읽기가 가능하지만 SQLite는 네트워크 데이터베이스가 아니므로 이 설계는 의도적으로 단일 호스트·단일 writer에 한정됩니다.
 
-SSE는 데이터베이스에 커밋된 데이터가 바뀌었다는 사실만 브라우저에 알립니다. 내구성 있는 메시지 브로커도, Binance로 직접 연결되는 통로도 아닙니다. 영속 저장의 기준은 두 종목의 1분 봉이며, 상위 인터벌과 운영 지표는 이 데이터를 기반으로 계산합니다.
+SSE는 데이터베이스에 커밋된 데이터가 바뀌었다는 사실만 브라우저에 알립니다. 내구성 있는 메시지 브로커도, Binance로 직접 연결되는 통로도 아닙니다. 실시간 영속 저장의 기준은 두 종목의 1분 봉입니다. `5m`부터 `1h`까지와 운영 지표는 이 데이터를 기반으로 계산하고, 닫힌 `4h`·`1d`·`1w`는 Binance native history를 저장해 현재 형성 bucket의 1분 집계와 병합합니다.
 
 ## 로컬 실행
 
@@ -70,7 +70,7 @@ docker compose logs -f collector
 
 Compose는 `/data`에 마운트되는 `sqlite-data` named volume 하나를 생성합니다. `volume-init`은 해당 볼륨을 만들고 소유권을 설정한 뒤 종료하는 일회성 root 프로세스입니다. 이후 `migrate`가 설정된 비-root UID/GID로 한 번 실행됩니다. 장기 실행 프로세스는 `web`과 `collector`뿐이며, 두 서비스는 같은 이미지를 공유하고 `APP_UID:APP_GID`(기본 `1000:1000`)로 실행됩니다. 두 서비스는 중지되기 전까지 재시작되고 30초의 종료 유예 시간을 가집니다. web만 3000번 포트를 공개하며 collector는 포트를 공개하지 않습니다.
 
-web과 collector는 모두 migration 완료를 기다립니다. 단, web은 collector 준비를 기다리지 않습니다. 따라서 수집이 복구 중이거나 stale 상태여도 UI는 마지막으로 커밋된 상태를 표시할 수 있습니다. HTTP health check는 web 이미지와 서비스에만 있으며 `/api/health/live`를 호출합니다.
+web과 collector는 모두 migration 완료를 기다립니다. 단, web은 collector 준비를 기다리지 않습니다. 따라서 수집이 복구 중이거나 stale 상태여도 UI는 마지막으로 커밋된 상태를 표시할 수 있습니다. web health check는 `/api/health/live`를 호출합니다. collector health check는 SQLite를 read-only로 열어 상태와 최근 heartbeat를 확인하므로 긴 백필 중에도 heartbeat가 진행되면 정상으로 판단하고, `ERROR`, `STOPPED`, 30초 이상 heartbeat 정지는 비정상으로 표시합니다.
 
 일반 종료는 데이터베이스 볼륨을 보존합니다.
 
@@ -123,7 +123,7 @@ REST와 WebSocket base URL에는 테스트용 가짜 Binance 구현을 지정할
 
 ## 복구와 멱등성
 
-실시간 캔들은 고정 `1m` 인터벌에서 `(symbol, open_time)`으로 식별됩니다. 캔들 API는 canonical 1분 봉을 UTC 경계에 맞춰 `5m`, `15m`, `30m`, `1h`로 집계합니다. collector는 시작 시 각 종목의 닫힌 Binance native candle을 `4h`, `1d`, 월요일 00:00 UTC 기준 `1w`별로 최대 1,000개 백필합니다. API는 이 native history와 실시간 1분 봉으로 집계한 현재 형성 중인 bucket을 병합합니다.
+실시간 캔들은 고정 `1m` 인터벌에서 `(symbol, open_time)`으로 식별됩니다. 캔들 API는 canonical 1분 봉을 UTC 경계에 맞춰 `5m`, `15m`, `30m`, `1h`로 집계합니다. collector는 시작 시 각 종목의 닫힌 Binance native candle을 `4h`, `1d`, 월요일 00:00 UTC 기준 `1w`별로 최대 1,000개 백필합니다. 실행 중 새 native bucket이 닫히면 마지막 저장 시각과 현재 닫힌 경계 사이의 모든 bucket을 추가로 복구하므로 프로세스를 재시작하지 않아도 상위 인터벌 history가 이어집니다. API는 이 native history와 실시간 1분 봉으로 집계한 현재 형성 중인 bucket을 병합합니다.
 
 REST 백필, WebSocket 갱신, 버퍼 메시지, reconnect replay는 모두 동일한 검증·쓰기 경로를 사용합니다. 반복 메시지는 새 행을 만들지 않고 동일한 캔들을 갱신하며, 현재 형성 중인 캔들은 닫힐 때까지 합법적으로 변경될 수 있습니다.
 
@@ -132,13 +132,13 @@ REST 백필, WebSocket 갱신, 버퍼 메시지, reconnect replay는 모두 동�
 3. REST 결과를 transaction으로 기록한 다음, 버퍼 및 현재 WebSocket 캔들을 멱등 writer로 flush합니다.
 4. socket 종료나 stale feed를 감지하면 제한된 backoff로 재연결하고 durable state를 기준으로 REST 복구를 다시 수행한 뒤 live 단계로 돌아갑니다.
 
-복구 실패는 `BACKFILL_FAILED` pipeline event로 기록되며 lifecycle은 non-LIVE 상태를 유지한 채 제한된 backoff로 재시도합니다. 5분 안에 10회 실패하면 60초 cooldown 동안 `DEGRADED`로 전환합니다. live 메시지가 하나 들어왔다는 이유만으로 복구 완료로 표시하지 않습니다. 대시보드는 커밋된 상태만 읽으므로 커밋되지 않은 upstream event를 durable 데이터로 표시하지 않습니다.
+복구 실패는 `BACKFILL_FAILED` pipeline event로 기록되며 lifecycle은 non-LIVE 상태를 유지한 채 제한된 backoff로 재시도합니다. 연속 연결 주기 실패가 10회이거나 최근 5분 안에 연결 주기가 10회 종료되면 60초 cooldown 동안 `DEGRADED`로 전환합니다. 성공적으로 `LIVE`에 진입하면 연속 실패 횟수는 초기화됩니다. live 메시지가 하나 들어왔다는 이유만으로 복구 완료로 표시하지 않습니다. 대시보드는 커밋된 상태만 읽으므로 커밋되지 않은 upstream event를 durable 데이터로 표시하지 않습니다.
 
 ## 차트 history와 화면 백필
 
 차트 백필의 두 책임은 분리되어 있습니다.
 
-1. **collector 백필은 history를 영속화합니다.** collector만 Binance client이자 SQLite writer입니다. 최소 30일의 canonical 1분 구간을 보장하고 이미 수집된 오래된 행은 유지합니다. `4h`, `1d`, `1w`는 종목별 최대 1,000개의 닫힌 native candle을 저장합니다. `INITIAL_BACKFILL_HOURS`를 늘리면 기존 oldest row를 영구 경계로 취급하지 않고 데이터베이스를 과거 방향으로 확장합니다.
+1. **collector 백필은 history를 영속화합니다.** collector만 Binance client이자 SQLite writer입니다. 성공적으로 복구를 완료한 뒤 설정된 `INITIAL_BACKFILL_HOURS` 범위의 canonical 1분 구간을 보장하고 이미 수집된 오래된 행은 유지합니다. 기본값 720시간은 30일이며 빠른 확인용 24시간처럼 더 작은 값도 허용합니다. `4h`, `1d`, `1w`는 종목별 최대 1,000개의 닫힌 native candle을 초기 적재하고, 장시간 실행 중 새로 닫힌 bucket도 연속적으로 저장합니다. `INITIAL_BACKFILL_HOURS`를 늘리면 기존 oldest row를 영구 경계로 취급하지 않고 데이터베이스를 과거 방향으로 확장합니다.
 2. **화면 백필은 영속 history를 차트에 페이지 단위로 적재합니다.** 브라우저는 Binance에 접속하지 않고 read-only candle API에 이미 커밋된 이전 페이지를 요청합니다.
 
 브라우저나 Next.js route가 Binance를 직접 호출하면 두 번째 upstream client가 생겨 collector lease와 검증 경로를 우회합니다. 재시도도 durable하지 않고 새로고침 전후 결과가 달라질 수 있습니다. upstream 복구를 collector에만 두면 모든 차트 페이지가 운영 대시보드와 동일한 검증 snapshot에서 생성됩니다.
@@ -170,7 +170,7 @@ API는 `before`가 선택한 UTC 인터벌 경계에 정렬되어 있는지 먼�
 
 이 기술 지표는 시각적 확인을 위한 선택형 과거 변환일 뿐 매매 신호, 추천, 예측, 주문 또는 영속 분석을 만들지 않습니다. market regime 분류는 서버만 수행합니다. 브라우저는 검증된 current/p95 근거를 비교 막대에 배치하고 정확히 완료된 UTC 15분 평가 구간을 표시할 뿐입니다.
 
-짧은 인터벌은 설정된 최소 30일 1분 복구 구간을 가지며 collector 실행에 따라 계속 증가합니다. `4h`, `1d`, `1w`는 저장된 native Binance history를 페이지로 조회합니다. 이 경계는 시작 시간, SQLite 크기, API 작업량, 브라우저 메모리를 제한하면서 운영상 유용한 범위의 반복적인 왼쪽 스크롤을 허용하기 위한 선택입니다.
+짧은 인터벌은 성공적으로 완료된 `INITIAL_BACKFILL_HOURS` 범위의 1분 복구 구간을 가지며 collector 실행에 따라 계속 증가합니다. 기본 설정은 30일입니다. `4h`, `1d`, `1w`는 저장된 native Binance history를 페이지로 조회합니다. 이 경계는 시작 시간, SQLite 크기, API 작업량, 브라우저 메모리를 제한하면서 운영상 유용한 범위의 반복적인 왼쪽 스크롤을 허용하기 위한 선택입니다.
 
 ## 대시보드 지표와 선정 근거
 
@@ -238,7 +238,7 @@ CI는 Bun 1.3.14와 frozen lockfile을 사용하고 임시 SQLite 데이터베�
 2026-08-17 확인 결과는 다음과 같습니다.
 
 - TypeScript와 ESLint 통과
-- Bun test: 15개 파일, 89개 test, 1,113개 assertion 통과
+- Bun test: 16개 파일, 95개 test, 1,140개 assertion 통과
 - Next.js production build 통과
 - loopback HTTP overview 부하 gate: 독립적으로 예약된 100개 요청에서 오류 0건, 총 5초 이내, p95 500ms 이하를 요구
 - Docker Compose와 실제 Binance 수집·재시작 복구 smoke scenario 통과
@@ -256,8 +256,18 @@ CI는 Bun 1.3.14와 frozen lockfile을 사용하고 임시 SQLite 데이터베�
 5. 차트 왼쪽으로 이동해 SQLite에 커밋된 이전 page가 추가되는지 확인합니다.
 6. collector만 중단해 web이 마지막 snapshot을 유지하는지 확인하고, 재시작 후 gap recovery와 `LIVE` 복귀를 확인합니다.
 
+## 설계 결정 문서
+
+구현의 핵심 선택과 근거는 주제별 문서로 분리했습니다.
+
+- [백필 설계](docs/BACKFILL_DESIGN.md): 최초 실행, 재시작 gap 복구, REST/WebSocket 인계, 멱등성과 상위 인터벌 history
+- [운영 지표 선정 근거](docs/METRICS_RATIONALE.md): 시스템 신뢰 지표, 24시간 완전성, 시장 regime과 선택형 기술 지표
+- [SSE 선택 근거](docs/SSE_DESIGN.md): polling·WebSocket·broker 대신 committed-state invalidation으로 SSE를 사용한 이유
+- [SQLite 선택 근거](docs/SQLITE_DECISION.md): single-writer, WAL, transaction, lease fencing과 확장 전환 조건
+- [AI 활용 기록](docs/AI_USAGE.md): AI가 기여한 범위와 사람이 검증·통제한 방식
+
 ## 설계상 trade-off
 
 이 구현은 단순하고 점검 가능한 단일 호스트 운영을 우선합니다. HA failover, 다중 호스트 데이터베이스 접근, durable SSE replay, 광범위한 market universe, raw-trade analytics, 범용 historical warehouse는 현재 범위가 아닙니다. 다중 writer나 공유 접근이 실제 요구가 되면 collector ownership boundary를 유지하면서 적합한 관리형 데이터베이스로 이동합니다. broker와 전문 시계열 저장소도 독립 consumer, replay, 보존·query volume이 필요성을 입증할 때 도입합니다.
 
-AI 활용 내역과 검증 원칙은 [docs/AI_USAGE.md](docs/AI_USAGE.md)에 기록했습니다.
+AI가 생성한 설명은 검증 증거로 사용하지 않았으며, 위 문서의 사실은 코드·테스트·실행 결과를 기준으로 유지합니다.

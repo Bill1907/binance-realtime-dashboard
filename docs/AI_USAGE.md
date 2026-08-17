@@ -37,7 +37,7 @@ AI는 요구사항 정리, 아키텍처 검토, 경계가 명확한 구현 단�
 2026-08-17 기준 다음 검증을 수행했습니다.
 
 - Bun 1.3.14 typecheck와 ESLint
-- 15개 파일의 89개 test와 1,113개 assertion
+- 16개 파일의 95개 test와 1,140개 assertion
 - Next.js production build
 - Drizzle migration과 SQLite WAL·integrity 동작
 - 결정적인 fake Binance 기반 실패·gap·재연결·멱등성 scenario
