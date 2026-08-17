@@ -1,0 +1,86 @@
+services:
+  volume-init:
+    build:
+      context: .
+      target: runtime
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    user: "0:0"
+    environment:
+      APP_UID: ${APP_UID:-1000}
+      APP_GID: ${APP_GID:-1000}
+    command: ["sh", "-ec", "mkdir -p /data && chown \"$${APP_UID}:$${APP_GID}\" /data"]
+    volumes:
+      - sqlite-data:/data
+    restart: "no"
+
+  migrate:
+    build:
+      context: .
+      target: migrate
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      DATABASE_PATH: /data/market.sqlite
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    volumes:
+      - sqlite-data:/data
+    restart: "no"
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      DATABASE_PATH: /data/market.sqlite
+      PORT: 3000
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    ports:
+      - "${WEB_PORT:-3000}:3000"
+    volumes:
+      - sqlite-data:/data
+    healthcheck:
+      test: ["CMD", "bun", "-e", "fetch('http://127.0.0.1:3000/api/health/live').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  collector:
+    build:
+      context: .
+      target: collector
+      args:
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      DATABASE_PATH: /data/market.sqlite
+      BINANCE_REST_BASE_URL: ${BINANCE_REST_BASE_URL:-https://api.binance.com}
+      BINANCE_WS_BASE_URL: ${BINANCE_WS_BASE_URL:-wss://stream.binance.com:9443}
+      SYMBOLS: ${SYMBOLS:-BTCUSDT,ETHUSDT}
+      KLINE_INTERVAL: ${KLINE_INTERVAL:-1m}
+      INITIAL_BACKFILL_HOURS: ${INITIAL_BACKFILL_HOURS:-720}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - sqlite-data:/data
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  sqlite-data:
