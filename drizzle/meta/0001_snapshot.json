@@ -1,0 +1,821 @@
+{
+  "version": "6",
+  "dialect": "sqlite",
+  "id": "4b0bc0b0-a4c7-4d9a-b64d-28e548be247a",
+  "prevId": "f5f41f93-ffa0-4f3d-9074-7fa509ce3b3e",
+  "tables": {
+    "candles": {
+      "name": "candles",
+      "columns": {
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open_time": {
+          "name": "open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close_time": {
+          "name": "close_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open": {
+          "name": "open",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "high": {
+          "name": "high",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "low": {
+          "name": "low",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close": {
+          "name": "close",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "base_volume": {
+          "name": "base_volume",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "quote_volume": {
+          "name": "quote_volume",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "trade_count": {
+          "name": "trade_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "is_closed": {
+          "name": "is_closed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "upstream_event_time": {
+          "name": "upstream_event_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "candles_symbol_closed_open_idx": {
+          "name": "candles_symbol_closed_open_idx",
+          "columns": [
+            "symbol",
+            "is_closed",
+            "open_time"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "candles_symbol_open_time_pk": {
+          "columns": [
+            "symbol",
+            "open_time"
+          ],
+          "name": "candles_symbol_open_time_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "candles_symbol": {
+          "name": "candles_symbol",
+          "value": "\"candles\".\"symbol\" IN ('BTCUSDT','ETHUSDT')"
+        },
+        "candles_minute": {
+          "name": "candles_minute",
+          "value": "\"candles\".\"open_time\" >= 0 AND \"candles\".\"open_time\" % 60000 = 0 AND \"candles\".\"close_time\" = \"candles\".\"open_time\" + 59999"
+        },
+        "candles_trade_count": {
+          "name": "candles_trade_count",
+          "value": "\"candles\".\"trade_count\" >= 0"
+        },
+        "candles_closed": {
+          "name": "candles_closed",
+          "value": "\"candles\".\"is_closed\" IN (0,1)"
+        },
+        "candles_source": {
+          "name": "candles_source",
+          "value": "\"candles\".\"source\" IN ('REST','WS')"
+        },
+        "candles_decimal_text": {
+          "name": "candles_decimal_text",
+          "value": "length(\"candles\".\"open\") BETWEEN 1 AND 64 AND length(\"candles\".\"high\") BETWEEN 1 AND 64 AND length(\"candles\".\"low\") BETWEEN 1 AND 64 AND length(\"candles\".\"close\") BETWEEN 1 AND 64 AND length(\"candles\".\"base_volume\") BETWEEN 1 AND 64 AND length(\"candles\".\"quote_volume\") BETWEEN 1 AND 64 AND \"candles\".\"open\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"high\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"low\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"close\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"base_volume\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"quote_volume\" NOT GLOB '*[^0-9.]*' AND \"candles\".\"open\" NOT GLOB '*.*.*' AND \"candles\".\"high\" NOT GLOB '*.*.*' AND \"candles\".\"low\" NOT GLOB '*.*.*' AND \"candles\".\"close\" NOT GLOB '*.*.*' AND \"candles\".\"base_volume\" NOT GLOB '*.*.*' AND \"candles\".\"quote_volume\" NOT GLOB '*.*.*' AND substr(\"candles\".\"open\",1,1) <> '.' AND substr(\"candles\".\"high\",1,1) <> '.' AND substr(\"candles\".\"low\",1,1) <> '.' AND substr(\"candles\".\"close\",1,1) <> '.' AND substr(\"candles\".\"base_volume\",1,1) <> '.' AND substr(\"candles\".\"quote_volume\",1,1) <> '.' AND substr(\"candles\".\"open\",-1,1) <> '.' AND substr(\"candles\".\"high\",-1,1) <> '.' AND substr(\"candles\".\"low\",-1,1) <> '.' AND substr(\"candles\".\"close\",-1,1) <> '.' AND substr(\"candles\".\"base_volume\",-1,1) <> '.' AND substr(\"candles\".\"quote_volume\",-1,1) <> '.' AND (substr(\"candles\".\"open\",1,1) <> '0' OR length(\"candles\".\"open\") = 1 OR substr(\"candles\".\"open\",2,1) = '.') AND (substr(\"candles\".\"high\",1,1) <> '0' OR length(\"candles\".\"high\") = 1 OR substr(\"candles\".\"high\",2,1) = '.') AND (substr(\"candles\".\"low\",1,1) <> '0' OR length(\"candles\".\"low\") = 1 OR substr(\"candles\".\"low\",2,1) = '.') AND (substr(\"candles\".\"close\",1,1) <> '0' OR length(\"candles\".\"close\") = 1 OR substr(\"candles\".\"close\",2,1) = '.') AND (substr(\"candles\".\"base_volume\",1,1) <> '0' OR length(\"candles\".\"base_volume\") = 1 OR substr(\"candles\".\"base_volume\",2,1) = '.') AND (substr(\"candles\".\"quote_volume\",1,1) <> '0' OR length(\"candles\".\"quote_volume\") = 1 OR substr(\"candles\".\"quote_volume\",2,1) = '.')"
+        },
+        "candles_numeric_bounds": {
+          "name": "candles_numeric_bounds",
+          "value": "CAST(\"candles\".\"open\" AS NUMERIC) > 0 AND CAST(\"candles\".\"high\" AS NUMERIC) > 0 AND CAST(\"candles\".\"low\" AS NUMERIC) > 0 AND CAST(\"candles\".\"close\" AS NUMERIC) > 0 AND CAST(\"candles\".\"base_volume\" AS NUMERIC) >= 0 AND CAST(\"candles\".\"quote_volume\" AS NUMERIC) >= 0 AND CAST(\"candles\".\"low\" AS NUMERIC) <= CAST(\"candles\".\"open\" AS NUMERIC) AND CAST(\"candles\".\"low\" AS NUMERIC) <= CAST(\"candles\".\"close\" AS NUMERIC) AND CAST(\"candles\".\"open\" AS NUMERIC) <= CAST(\"candles\".\"high\" AS NUMERIC) AND CAST(\"candles\".\"close\" AS NUMERIC) <= CAST(\"candles\".\"high\" AS NUMERIC)"
+        }
+      }
+    },
+    "change_sequence": {
+      "name": "change_sequence",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sequence": {
+          "name": "sequence",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "committed_at": {
+          "name": "committed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "change_sequence_singleton": {
+          "name": "change_sequence_singleton",
+          "value": "\"change_sequence\".\"id\" = 1"
+        },
+        "change_sequence_nonnegative": {
+          "name": "change_sequence_nonnegative",
+          "value": "\"change_sequence\".\"sequence\" >= 0"
+        }
+      }
+    },
+    "collector_service_state": {
+      "name": "collector_service_state",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "phase": {
+          "name": "phase",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "phase_since": {
+          "name": "phase_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "transition_seq": {
+          "name": "transition_seq",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "heartbeat_at": {
+          "name": "heartbeat_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "pid": {
+          "name": "pid",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ws_connected_since": {
+          "name": "ws_connected_since",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "ws_last_message_at": {
+          "name": "ws_last_message_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reconnect_count": {
+          "name": "reconnect_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "last_error_code": {
+          "name": "last_error_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_error_message": {
+          "name": "last_error_message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_error_at": {
+          "name": "last_error_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lease_owner": {
+          "name": "lease_owner",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lease_token": {
+          "name": "lease_token",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "lease_epoch": {
+          "name": "lease_epoch",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "lease_expires_at": {
+          "name": "lease_expires_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "stopped_at": {
+          "name": "stopped_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "collector_service_error_length": {
+          "name": "collector_service_error_length",
+          "value": "\"collector_service_state\".\"last_error_message\" IS NULL OR length(\"collector_service_state\".\"last_error_message\") <= 1024"
+        },
+        "collector_service_singleton": {
+          "name": "collector_service_singleton",
+          "value": "\"collector_service_state\".\"id\" = 1"
+        },
+        "collector_service_phase": {
+          "name": "collector_service_phase",
+          "value": "\"collector_service_state\".\"phase\" IN ('STARTING','BACKFILLING','CONNECTING','LIVE','DEGRADED','RECONNECTING','ERROR','STOPPED')"
+        }
+      }
+    },
+    "collector_symbol_state": {
+      "name": "collector_symbol_state",
+      "columns": {
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "backfill_started_at": {
+          "name": "backfill_started_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "backfill_target_open_time": {
+          "name": "backfill_target_open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "backfill_reached_open_time": {
+          "name": "backfill_reached_open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "backfill_completed_at": {
+          "name": "backfill_completed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "recovery_scan_cursor": {
+          "name": "recovery_scan_cursor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "recovered_count": {
+          "name": "recovered_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "last_received_open_time": {
+          "name": "last_received_open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_committed_open_time": {
+          "name": "last_committed_open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "last_closed_open_time": {
+          "name": "last_closed_open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "collector_symbol": {
+          "name": "collector_symbol",
+          "value": "\"collector_symbol_state\".\"symbol\" IN ('BTCUSDT','ETHUSDT')"
+        },
+        "collector_symbol_recovered": {
+          "name": "collector_symbol_recovered",
+          "value": "\"collector_symbol_state\".\"recovered_count\" >= 0"
+        }
+      }
+    },
+    "historical_candles": {
+      "name": "historical_candles",
+      "columns": {
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "interval": {
+          "name": "interval",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open_time": {
+          "name": "open_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close_time": {
+          "name": "close_time",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "open": {
+          "name": "open",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "high": {
+          "name": "high",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "low": {
+          "name": "low",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "close": {
+          "name": "close",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "base_volume": {
+          "name": "base_volume",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "quote_volume": {
+          "name": "quote_volume",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "trade_count": {
+          "name": "trade_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "received_at": {
+          "name": "received_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "historical_candles_symbol_interval_open_idx": {
+          "name": "historical_candles_symbol_interval_open_idx",
+          "columns": [
+            "symbol",
+            "interval",
+            "open_time"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "historical_candles_symbol_interval_open_time_pk": {
+          "columns": [
+            "symbol",
+            "interval",
+            "open_time"
+          ],
+          "name": "historical_candles_symbol_interval_open_time_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "historical_candles_symbol": {
+          "name": "historical_candles_symbol",
+          "value": "\"historical_candles\".\"symbol\" IN ('BTCUSDT','ETHUSDT')"
+        },
+        "historical_candles_interval": {
+          "name": "historical_candles_interval",
+          "value": "\"historical_candles\".\"interval\" IN ('4h','1d','1w')"
+        },
+        "historical_candles_open_time": {
+          "name": "historical_candles_open_time",
+          "value": "\"historical_candles\".\"open_time\" >= 0"
+        },
+        "historical_candles_trade_count": {
+          "name": "historical_candles_trade_count",
+          "value": "\"historical_candles\".\"trade_count\" >= 0"
+        },
+        "historical_candles_bounds": {
+          "name": "historical_candles_bounds",
+          "value": "(\"historical_candles\".\"interval\" = '4h' AND \"historical_candles\".\"open_time\" % 14400000 = 0 AND \"historical_candles\".\"close_time\" = \"historical_candles\".\"open_time\" + 14399999) OR (\"historical_candles\".\"interval\" = '1d' AND \"historical_candles\".\"open_time\" % 86400000 = 0 AND \"historical_candles\".\"close_time\" = \"historical_candles\".\"open_time\" + 86399999) OR (\"historical_candles\".\"interval\" = '1w' AND (\"historical_candles\".\"open_time\" + 259200000) % 604800000 = 0 AND \"historical_candles\".\"close_time\" = \"historical_candles\".\"open_time\" + 604799999)"
+        },
+        "historical_candles_decimal_text": {
+          "name": "historical_candles_decimal_text",
+          "value": "length(\"historical_candles\".\"open\") BETWEEN 1 AND 64 AND length(\"historical_candles\".\"high\") BETWEEN 1 AND 64 AND length(\"historical_candles\".\"low\") BETWEEN 1 AND 64 AND length(\"historical_candles\".\"close\") BETWEEN 1 AND 64 AND length(\"historical_candles\".\"base_volume\") BETWEEN 1 AND 64 AND length(\"historical_candles\".\"quote_volume\") BETWEEN 1 AND 64"
+        },
+        "historical_candles_numeric_bounds": {
+          "name": "historical_candles_numeric_bounds",
+          "value": "CAST(\"historical_candles\".\"open\" AS NUMERIC) > 0 AND CAST(\"historical_candles\".\"high\" AS NUMERIC) > 0 AND CAST(\"historical_candles\".\"low\" AS NUMERIC) > 0 AND CAST(\"historical_candles\".\"close\" AS NUMERIC) > 0 AND CAST(\"historical_candles\".\"base_volume\" AS NUMERIC) >= 0 AND CAST(\"historical_candles\".\"quote_volume\" AS NUMERIC) >= 0 AND CAST(\"historical_candles\".\"low\" AS NUMERIC) <= CAST(\"historical_candles\".\"open\" AS NUMERIC) AND CAST(\"historical_candles\".\"low\" AS NUMERIC) <= CAST(\"historical_candles\".\"close\" AS NUMERIC) AND CAST(\"historical_candles\".\"open\" AS NUMERIC) <= CAST(\"historical_candles\".\"high\" AS NUMERIC) AND CAST(\"historical_candles\".\"close\" AS NUMERIC) <= CAST(\"historical_candles\".\"high\" AS NUMERIC)"
+        }
+      }
+    },
+    "metric_samples": {
+      "name": "metric_samples",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "observed_at": {
+          "name": "observed_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "metric_kind_time_idx": {
+          "name": "metric_kind_time_idx",
+          "columns": [
+            "kind",
+            "observed_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "metric_samples_symbol_collector_symbol_state_symbol_fk": {
+          "name": "metric_samples_symbol_collector_symbol_state_symbol_fk",
+          "tableFrom": "metric_samples",
+          "tableTo": "collector_symbol_state",
+          "columnsFrom": [
+            "symbol"
+          ],
+          "columnsTo": [
+            "symbol"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "metric_symbol": {
+          "name": "metric_symbol",
+          "value": "\"metric_samples\".\"symbol\" IN ('BTCUSDT','ETHUSDT')"
+        },
+        "metric_kind": {
+          "name": "metric_kind",
+          "value": "\"metric_samples\".\"kind\" IN ('WS_MESSAGES','INGESTION_LATENCY_MS')"
+        },
+        "metric_value": {
+          "name": "metric_value",
+          "value": "\"metric_samples\".\"value\" >= 0"
+        }
+      }
+    },
+    "pipeline_events": {
+      "name": "pipeline_events",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "symbol": {
+          "name": "symbol",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "severity": {
+          "name": "severity",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "code": {
+          "name": "code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "message": {
+          "name": "message",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "details_json": {
+          "name": "details_json",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "pipeline_events_created_idx": {
+          "name": "pipeline_events_created_idx",
+          "columns": [
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "pipeline_events_symbol_collector_symbol_state_symbol_fk": {
+          "name": "pipeline_events_symbol_collector_symbol_state_symbol_fk",
+          "tableFrom": "pipeline_events",
+          "tableTo": "collector_symbol_state",
+          "columnsFrom": [
+            "symbol"
+          ],
+          "columnsTo": [
+            "symbol"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "pipeline_event_symbol": {
+          "name": "pipeline_event_symbol",
+          "value": "\"pipeline_events\".\"symbol\" IS NULL OR \"pipeline_events\".\"symbol\" IN ('BTCUSDT','ETHUSDT')"
+        },
+        "pipeline_event_level": {
+          "name": "pipeline_event_level",
+          "value": "\"pipeline_events\".\"severity\" IN ('INFO','WARN','ERROR')"
+        },
+        "pipeline_event_bounds": {
+          "name": "pipeline_event_bounds",
+          "value": "length(\"pipeline_events\".\"message\") <= 1024 AND (\"pipeline_events\".\"details_json\" IS NULL OR length(\"pipeline_events\".\"details_json\") <= 4096)"
+        }
+      }
+    }
+  },
+  "views": {},
+  "enums": {},
+  "_meta": {
+    "schemas": {},
+    "tables": {},
+    "columns": {}
+  },
+  "internal": {
+    "indexes": {}
+  }
+}
