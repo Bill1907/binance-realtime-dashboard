@@ -10,6 +10,7 @@ import {
 } from "./shared/contracts";
 import { compareDecimals, decimal } from "./shared/decimal";
 import { MINUTE_MS } from "./shared/time";
+import { chartBucketStart } from "./shared/candle-aggregation";
 
 export const HISTORICAL_CANDLE_COUNT = 1_000;
 
@@ -66,6 +67,25 @@ function sameCandle(
   );
 }
 
+function validateClosedSeries(
+  candles: HistoricalCandle[],
+  interval: BackfillInterval,
+  expectedLastOpenTime: number,
+): void {
+  if (candles.length === 0)
+    throw new Error(`empty ${interval} historical kline page`);
+  const duration = ChartIntervalMinutes[interval] * MINUTE_MS;
+  candles.forEach(validateCandle);
+  if (candles.at(-1)!.openTime !== expectedLastOpenTime)
+    throw new Error(`incomplete latest closed ${interval} history`);
+  for (let index = 1; index < candles.length; index++)
+    if (
+      candles[index]!.openTime !==
+      candles[index - 1]!.openTime + duration
+    )
+      throw new Error(`non-contiguous ${interval} historical kline page`);
+}
+
 export class HistoricalBackfill {
   constructor(
     private readonly database: OpenDatabase,
@@ -87,7 +107,9 @@ export class HistoricalBackfill {
       this.signal,
     );
     this.cancelled();
-    candles.forEach(validateCandle);
+    const duration = ChartIntervalMinutes[interval] * MINUTE_MS;
+    const expectedOpenTime = chartBucketStart(Date.now(), interval) - duration;
+    validateClosedSeries(candles, interval, expectedOpenTime);
 
     let inserted = 0;
     this.writer.transaction(() => {
@@ -161,17 +183,113 @@ export class HistoricalBackfill {
     return inserted;
   }
 
+  async refreshClosed(
+    symbol: MarketSymbol,
+    interval: BackfillInterval,
+  ): Promise<number> {
+    this.cancelled();
+    const duration = ChartIntervalMinutes[interval] * MINUTE_MS;
+    const expectedOpenTime = chartBucketStart(Date.now(), interval) - duration;
+    const existing = this.database.sqlite
+      .query(
+        `SELECT open_time FROM historical_candles
+          WHERE symbol=? AND interval=?
+          ORDER BY open_time DESC LIMIT 1`,
+      )
+      .get(symbol, interval) as { open_time: number } | null;
+    if (existing !== null && existing.open_time >= expectedOpenTime) return 0;
+
+    let nextOpenTime =
+      existing === null
+        ? expectedOpenTime - (HISTORICAL_CANDLE_COUNT - 1) * duration
+        : existing.open_time + duration;
+    let inserted = 0;
+    while (nextOpenTime <= expectedOpenTime) {
+      const count = Math.min(
+        HISTORICAL_CANDLE_COUNT,
+        Math.floor((expectedOpenTime - nextOpenTime) / duration) + 1,
+      );
+      const expectedPageEnd = nextOpenTime + (count - 1) * duration;
+      const candles = await this.client.historicalKlines(
+        symbol,
+        interval,
+        count,
+        this.signal,
+        nextOpenTime,
+      );
+      this.cancelled();
+      if (
+        candles.length !== count ||
+        candles[0]?.openTime !== nextOpenTime
+      )
+        throw new Error(`missing ${interval} historical kline page`);
+      validateClosedSeries(candles, interval, expectedPageEnd);
+      inserted += this.store(candles);
+      nextOpenTime = expectedPageEnd + duration;
+    }
+    return inserted;
+  }
+
+  private store(candles: HistoricalCandle[]): number {
+    if (candles.length === 0) return 0;
+    candles.forEach(validateCandle);
+
+    let inserted = 0;
+    this.writer.transaction(() => {
+      const select = this.database.sqlite.query(
+        `SELECT open, high, low, close, base_volume, quote_volume,
+                trade_count, close_time
+           FROM historical_candles
+          WHERE symbol = ? AND interval = ? AND open_time = ?`,
+      );
+      const insert = this.database.sqlite.query(
+        `INSERT INTO historical_candles(
+           symbol, interval, open_time, close_time, open, high, low, close,
+           base_volume, quote_volume, trade_count, received_at, created_at,
+           updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      );
+      for (const candle of candles) {
+        const existing = select.get(
+          candle.symbol,
+          candle.interval,
+          candle.openTime,
+        ) as ExistingCandle | null;
+        if (existing) {
+          if (!sameCandle(existing, candle))
+            throw new Error(
+              `conflicting REST ${candle.interval} candle at ${candle.openTime}`,
+            );
+          continue;
+        }
+        insert.run(
+          candle.symbol, candle.interval, candle.openTime, candle.closeTime,
+          candle.open, candle.high, candle.low, candle.close,
+          candle.baseVolume, candle.quoteVolume, candle.tradeCount,
+          candle.receivedAt, candle.receivedAt, candle.receivedAt,
+        );
+        inserted += 1;
+      }
+      if (inserted > 0) {
+        const now = Date.now();
+        this.database.sqlite
+          .query(
+            "UPDATE change_sequence SET sequence = sequence + 1, committed_at = ? WHERE id = 1",
+          )
+          .run(now);
+      }
+    });
+    return inserted;
+  }
+
   private complete = false;
 
   async all(): Promise<number> {
     if (this.complete) return 0;
-
     let inserted = 0;
-    for (const symbol of Symbols) {
-      for (const interval of BackfillIntervals) {
+    for (const symbol of Symbols)
+      for (const interval of BackfillIntervals)
         inserted += await this.run(symbol, interval);
-      }
-    }
     this.complete = true;
     return inserted;
   }

@@ -11,6 +11,7 @@ import { MINUTE_MS } from "./shared/time";
 
 const MAX_BODY_BYTES = 2_000_000;
 const MAX_KLINES = 1_000;
+const REST_REQUEST_TIMEOUT_MS = 15_000;
 
 type RestKline = ReturnType<typeof BinanceRestKlineSchema.parse>;
 
@@ -33,6 +34,7 @@ export class BinanceClient {
   constructor(
     private readonly restUrl: string,
     private readonly wsUrl: string,
+    private readonly requestTimeoutMs = REST_REQUEST_TIMEOUT_MS,
   ) {}
 
   private async requestKlines(
@@ -50,29 +52,43 @@ export class BinanceClient {
     url.searchParams.set("endTime", String(endTime));
     url.searchParams.set("limit", String(limit));
 
-    const response = await fetch(url, { signal });
-    if (!response.ok) {
-      const retry = response.headers.get("retry-after");
-      throw Object.assign(new Error(`Binance REST ${response.status}`), {
-        retryAfter: retry ? Number(retry) * 1_000 : 0,
+    const timeout = new AbortController();
+    const timer = setTimeout(() => timeout.abort(), this.requestTimeoutMs);
+    try {
+      const response = await fetch(url, {
+        signal: AbortSignal.any([signal, timeout.signal]),
       });
-    }
+      if (!response.ok) {
+        const retry = response.headers.get("retry-after");
+        const retryAfter = retry === null ? 0 : Number(retry) * 1_000;
+        throw Object.assign(new Error(`Binance REST ${response.status}`), {
+          retryAfter:
+            Number.isFinite(retryAfter) && retryAfter >= 0 ? retryAfter : 0,
+        });
+      }
 
-    const contentLength = Number(response.headers.get("content-length") ?? 0);
-    if (contentLength > MAX_BODY_BYTES) {
-      throw new Error("Binance REST response too large");
-    }
+      const contentLength = Number(response.headers.get("content-length") ?? 0);
+      if (contentLength > MAX_BODY_BYTES) {
+        throw new Error("Binance REST response too large");
+      }
 
-    const text = await response.text();
-    if (text.length > MAX_BODY_BYTES) {
-      throw new Error("Binance REST response too large");
-    }
+      const text = await response.text();
+      if (text.length > MAX_BODY_BYTES) {
+        throw new Error("Binance REST response too large");
+      }
 
-    const rows: unknown = JSON.parse(text);
-    if (!Array.isArray(rows) || rows.length > limit) {
-      throw new Error("invalid Binance kline response");
+      const rows: unknown = JSON.parse(text);
+      if (!Array.isArray(rows) || rows.length > limit) {
+        throw new Error("invalid Binance kline response");
+      }
+      return rows.map((row) => BinanceRestKlineSchema.parse(row));
+    } catch (error) {
+      if (timeout.signal.aborted && !signal.aborted)
+        throw new Error("Binance REST request timed out");
+      throw error;
+    } finally {
+      clearTimeout(timer);
     }
-    return rows.map((row) => BinanceRestKlineSchema.parse(row));
   }
 
   async klines(
@@ -115,6 +131,7 @@ export class BinanceClient {
     interval: BackfillInterval,
     count: number,
     signal: AbortSignal,
+    fromOpenTime?: number,
   ): Promise<HistoricalCandle[]> {
     if (!Number.isInteger(count) || count < 1 || count > MAX_KLINES) {
       throw new Error(
@@ -124,8 +141,11 @@ export class BinanceClient {
 
     const duration = ChartIntervalMinutes[interval] * MINUTE_MS;
     const currentBucket = chartBucketStart(Date.now(), interval);
-    const startTime = currentBucket - count * duration;
-    const endTime = currentBucket - 1;
+    const startTime = fromOpenTime ?? currentBucket - count * duration;
+    const endTime = Math.min(
+      currentBucket - 1,
+      startTime + count * duration - 1,
+    );
     const rows = await this.requestKlines(
       symbol,
       interval,
@@ -164,7 +184,7 @@ export class BinanceClient {
 
   connect(
     signal: AbortSignal,
-    onCandle: (candle: Candle) => void,
+    onCandle: (candle: Candle) => void | Promise<void>,
     onError: (error: Error) => void,
   ): WebSocket {
     const url = new URL("/stream", this.wsUrl);
@@ -184,7 +204,7 @@ export class BinanceClient {
         const raw = JSON.parse(text);
         const wire = BinanceWsKlineSchema.parse(raw.data ?? raw);
         const now = Date.now();
-        onCandle({
+        await onCandle({
           symbol: wire.s,
           openTime: wire.k.t,
           closeTime: wire.k.T,

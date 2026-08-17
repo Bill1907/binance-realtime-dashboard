@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { RecoveryBuffer } from "../../src/collector-buffer";
-import { observeSocket } from "../../src/collector";
+import { observeSocket, waitForSocketOpen } from "../../src/collector";
+import { BinanceClient } from "../../src/collector-binance";
+import { startFakeBinance } from "../fixtures/fake-binance";
 import type { Candle } from "../../src/shared/contracts";
 
 function candle(openTime: number, eventTime: number): Candle {
@@ -18,5 +20,21 @@ describe("collector runtime failure boundaries",()=>{
     class FakeSocket extends EventTarget { readyState=WebSocket.CONNECTING; }
     const socket=new FakeSocket(); const lifecycle=observeSocket(socket as unknown as WebSocket); socket.dispatchEvent(new Event("close"));
     await expect(lifecycle.ready).rejects.toThrow("closed"); await expect(lifecycle.closed).resolves.toBeInstanceOf(Error);
+  });
+  test("bounds WebSocket opening and REST requests", async () => {
+    const signal = new AbortController().signal;
+    await expect(
+      waitForSocketOpen(new Promise<void>(() => {}), signal, 5),
+    ).rejects.toThrow("open timed out");
+
+    const server = startFakeBinance({ responseDelayMs: 100 });
+    try {
+      const client = new BinanceClient(server.url, "ws://127.0.0.1", 5);
+      await expect(
+        client.klines("BTCUSDT", 60_000, 119_999, signal),
+      ).rejects.toThrow("request timed out");
+    } finally {
+      server.stop();
+    }
   });
 });

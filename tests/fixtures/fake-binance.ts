@@ -8,6 +8,7 @@ export interface FakeBinanceOptions {
     Record<BackfillInterval, Partial<Record<MarketSymbol, readonly FakeKline[]>>>
   >;
   failures?: number;
+  responseDelayMs?: number;
 }
 
 export interface FakeBinance {
@@ -32,9 +33,10 @@ export function startFakeBinance(options: FakeBinanceOptions = {}): FakeBinance 
   let failures = options.failures ?? 0;
   const server = Bun.serve({
     port: 0,
-    fetch(request) {
+    async fetch(request) {
       const url = new URL(request.url);
       if (url.pathname !== "/api/v3/klines") return new Response("not found", { status: 404 });
+      if (options.responseDelayMs) await Bun.sleep(options.responseDelayMs);
       const startTime = Number(url.searchParams.get("startTime"));
       const endTime = Number(url.searchParams.get("endTime"));
       requests.push({ symbol: url.searchParams.get("symbol"), interval: url.searchParams.get("interval"), startTime, endTime, limit: url.searchParams.get("limit") });

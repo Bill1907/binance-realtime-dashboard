@@ -12,6 +12,7 @@ import { RecoveryBuffer } from "./collector-buffer";
 import { RecoveryAborted } from "./collector-recovery";
 import { HistoricalBackfill } from "./collector-historical";
 
+const SOCKET_OPEN_TIMEOUT_MS = 15_000;
 const sleep = (ms: number, signal: AbortSignal) =>
   new Promise<void>((resolve) => {
     const timer = setTimeout(resolve, ms);
@@ -72,6 +73,33 @@ export function observeSocket(socket: WebSocket): {
   return { ready, closed };
 }
 
+export async function waitForSocketOpen(
+  ready: Promise<void>,
+  signal: AbortSignal,
+  timeoutMs = SOCKET_OPEN_TIMEOUT_MS,
+): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error("Binance WebSocket open timed out")),
+      timeoutMs,
+    );
+    signal.addEventListener(
+      "abort",
+      () => {
+        if (timer !== null) clearTimeout(timer);
+        reject(new RecoveryAborted());
+      },
+      { once: true },
+    );
+  });
+  try {
+    await Promise.race([ready, timeout]);
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
 export class CandleCollector {
   private readonly aborter = new AbortController();
   private socket: WebSocket | null = null;
@@ -83,33 +111,21 @@ export class CandleCollector {
   private lastMessage = Date.now();
   private readonly state: CollectorState;
   private readonly writer: CollectorWriter;
-  private readonly recovery: Recovery;
-  private readonly historicalBackfill: HistoricalBackfill;
+  private readonly client: BinanceClient;
+  private cycleAborter: AbortController | null = null;
+  private initialHistoricalComplete = false;
   constructor() {
     const config = loadRuntimeConfig();
     const database = openDatabase({
       mode: "collector",
       databaseUrl: config.DATABASE_PATH,
     });
-    const client = new BinanceClient(
+    this.client = new BinanceClient(
       config.BINANCE_REST_BASE_URL,
       config.BINANCE_WS_BASE_URL,
     );
     this.state = new CollectorState(database);
     this.writer = new CollectorWriter(database, this.state);
-    this.recovery = new Recovery(
-      database,
-      client,
-      this.writer,
-      this.aborter.signal,
-      config.INITIAL_BACKFILL_HOURS,
-    );
-    this.historicalBackfill = new HistoricalBackfill(
-      database,
-      client,
-      this.writer,
-      this.aborter.signal,
-    );
   }
   async start() {
     this.state.acquire();
@@ -141,6 +157,14 @@ export class CandleCollector {
     let retryAfter = 0;
     const window: number[] = [];
     while (!this.aborter.signal.aborted) {
+      const cycleAborter = new AbortController();
+      this.cycleAborter = cycleAborter;
+      const cycleSignal = AbortSignal.any([
+        this.aborter.signal,
+        cycleAborter.signal,
+      ]);
+      let socket: WebSocket | null = null;
+      let recoveryWork: Promise<unknown> | null = null;
       try {
         if (this.state.phase !== "BACKFILLING") {
           this.state.noteReconnect();
@@ -150,12 +174,35 @@ export class CandleCollector {
         this.recovering = true;
         this.overflowed = false;
         const gen = ++this.generation;
-        const socket = this.recoverySocket(gen);
+        const recovery = new Recovery(
+          this.state.database,
+          this.client,
+          this.writer,
+          cycleSignal,
+          loadRuntimeConfig().INITIAL_BACKFILL_HOURS,
+        );
+        const historicalBackfill = new HistoricalBackfill(
+          this.state.database,
+          this.client,
+          this.writer,
+          cycleSignal,
+        );
+        socket = this.recoverySocket(
+          gen,
+          cycleSignal,
+          historicalBackfill,
+        );
         this.socket = socket;
         const { ready, closed } = observeSocket(socket);
-        await ready;
+        await waitForSocketOpen(ready, cycleSignal);
+        recoveryWork = Promise.all([
+          recovery.all(),
+          this.initialHistoricalComplete
+            ? Promise.resolve(0)
+            : historicalBackfill.all(),
+        ]);
         await Promise.race([
-          Promise.all([this.recovery.all(), this.historicalBackfill.all()]),
+          recoveryWork,
           closed.then((error) => Promise.reject(error)),
         ]);
         if (socket.readyState !== WebSocket.OPEN)
@@ -164,9 +211,22 @@ export class CandleCollector {
         if (this.overflowed) throw new Error("WS recovery buffer overflow");
         this.state.transition("CONNECTING");
         this.recovering = false;
+        recoveryWork = Promise.all(
+          (["BTCUSDT", "ETHUSDT"] as const).flatMap((symbol) =>
+            (["4h", "1d", "1w"] as const).map((interval) =>
+              historicalBackfill.refreshClosed(symbol, interval),
+            ),
+          ),
+        );
+        await Promise.race([
+          recoveryWork,
+          closed.then((error) => Promise.reject(error)),
+        ]);
         this.flushBuffer();
         this.state.transition("LIVE");
+        this.initialHistoricalComplete = true;
         attempts = 0;
+        retryAfter = 0;
         await closed;
         if (this.aborter.signal.aborted) break;
       } catch (error) {
@@ -174,16 +234,25 @@ export class CandleCollector {
         this.discardBuffer();
         if (error instanceof RecoveryAborted || this.aborter.signal.aborted)
           break;
-        retryAfter =
+        const candidateRetryAfter =
           typeof error === "object" &&
           error !== null &&
           "retryAfter" in error &&
           typeof error.retryAfter === "number"
             ? error.retryAfter
             : 0;
+        retryAfter =
+          Number.isFinite(candidateRetryAfter) && candidateRetryAfter >= 0
+            ? candidateRetryAfter
+            : 0;
         log("warn", "collector_cycle_failed", {
           error: String(error).slice(0, 1024),
         });
+      } finally {
+        cycleAborter.abort();
+        socket?.close();
+        if (recoveryWork) await Promise.allSettled([recoveryWork]);
+        if (this.cycleAborter === cycleAborter) this.cycleAborter = null;
       }
       const now = Date.now();
       window.push(now);
@@ -207,37 +276,54 @@ export class CandleCollector {
       await sleep(delay, this.aborter.signal);
     }
   }
-  private recoverySocket(generation: number): WebSocket {
-    const config = loadRuntimeConfig();
-    const client = new BinanceClient(
-      config.BINANCE_REST_BASE_URL,
-      config.BINANCE_WS_BASE_URL,
-    );
-    return client.connect(
-      this.aborter.signal,
-      (candle) => {
-        if (generation !== this.generation || this.aborter.signal.aborted)
+  private recoverySocket(
+    generation: number,
+    signal: AbortSignal,
+    historicalBackfill: HistoricalBackfill,
+  ): WebSocket {
+    return this.client.connect(
+      signal,
+      async (candle) => {
+        if (
+          generation !== this.generation ||
+          signal.aborted ||
+          this.aborter.signal.aborted
+        )
           return;
         this.lastMessage = Date.now();
-        this.writer.recordWsMessage(candle.symbol, candle.receivedAt);
-        if (this.recovering) {
-          if (!this.buffer.add(candle)) {
-            this.overflowed = true;
-            this.state.transition("DEGRADED", "WS recovery buffer overflow");
-            this.writer.recordEvent(
-              "WS_BUFFER_OVERFLOW",
-              "WS recovery buffer overflow",
-              candle.symbol,
-              "WARN",
-            );
-            this.socket?.close();
+        try {
+          if (this.recovering) {
+            if (!this.buffer.add(candle)) {
+              this.overflowed = true;
+              this.state.transition("DEGRADED", "WS recovery buffer overflow");
+              this.writer.recordEvent(
+                "WS_BUFFER_OVERFLOW",
+                "WS recovery buffer overflow",
+                candle.symbol,
+                "WARN",
+              );
+              this.socket?.close();
+              return;
+            }
+            this.writer.recordWsMessage(candle.symbol, candle.receivedAt);
+            return;
           }
-        } else this.writer.write(candle);
+          this.writer.write(candle);
+          this.writer.recordWsMessage(candle.symbol, candle.receivedAt);
+          if (candle.isClosed)
+            for (const interval of ["4h", "1d", "1w"] as const)
+              await historicalBackfill.refreshClosed(candle.symbol, interval);
+        } catch (error) {
+          this.socket?.close();
+          throw error;
+        }
       },
-      (error) =>
+      (error) => {
         log("warn", "ws_message_rejected", {
           error: error.message.slice(0, 1024),
-        }),
+        });
+        this.socket?.close();
+      },
     );
   }
   private discardBuffer() {
@@ -250,6 +336,7 @@ export class CandleCollector {
     if (this.stopping) return;
     this.stopping = true;
     this.aborter.abort();
+    this.cycleAborter?.abort();
     this.socket?.close(1000, "shutdown");
     const deadline = Date.now() + 10_000;
     while (this.recovering && Date.now() < deadline) await Bun.sleep(25);

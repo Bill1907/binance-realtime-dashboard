@@ -129,13 +129,21 @@ export class CollectorWriter {
           );
         this.database.sqlite
           .query(
-            "UPDATE collector_symbol_state SET last_received_open_time=?,last_committed_open_time=?,last_closed_open_time=CASE WHEN ?=1 THEN ? ELSE last_closed_open_time END,updated_at=? WHERE symbol=?",
+            `UPDATE collector_symbol_state
+                SET last_received_open_time=CASE WHEN last_received_open_time IS NULL OR ? > last_received_open_time THEN ? ELSE last_received_open_time END,
+                    last_committed_open_time=CASE WHEN last_committed_open_time IS NULL OR ? > last_committed_open_time THEN ? ELSE last_committed_open_time END,
+                    last_closed_open_time=CASE WHEN ?=1 AND (last_closed_open_time IS NULL OR ? > last_closed_open_time) THEN ? ELSE last_closed_open_time END,
+                    updated_at=?
+              WHERE symbol=?`,
           )
           .run(
             candle.openTime,
             candle.openTime,
+            candle.openTime,
+            candle.openTime,
             candle.isClosed ? 1 : 0,
-            candle.isClosed ? candle.openTime : null,
+            candle.openTime,
+            candle.openTime,
             now,
             candle.symbol,
           );
