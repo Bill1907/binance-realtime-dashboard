@@ -1,0 +1,45 @@
+{
+  "name": "binance-realtime-dashboard",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "packageManager": "bun@1.3.14",
+  "engines": {
+    "bun": "1.3.14"
+  },
+  "scripts": {
+    "dev": "bun run db:migrate && concurrently --kill-others-on-fail \"bun run dev:web\" \"bun run dev:collector\"",
+    "dev:web": "bun --bun next dev",
+    "dev:collector": "bun --watch src/collector.ts",
+    "build": "bun --bun next build",
+    "start:web": "bun --bun next start",
+    "start:collector": "bun src/collector.ts",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "bun src/db/migrate.ts",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "test:unit": "bun test tests/unit",
+    "test:integration": "bun test tests/integration",
+    "test:ui-contract": "bun test tests/unit/dashboard-contract.test.ts"
+  },
+  "dependencies": {
+    "decimal.js": "^10.6.0",
+    "drizzle-orm": "^0.45.2",
+    "lightweight-charts": "^5.0.8",
+    "next": "^16.3.1",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "zod": "^3.25.76"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.3.14",
+    "@types/react": "^19.1.9",
+    "@types/react-dom": "^19.1.7",
+    "concurrently": "^9.2.1",
+    "drizzle-kit": "^0.31.10",
+    "eslint": "^9.34.0",
+    "eslint-config-next": "^16.3.1",
+    "typescript": "^5.9.2"
+  }
+}
