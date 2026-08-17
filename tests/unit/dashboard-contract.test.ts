@@ -110,7 +110,9 @@ describe("operations dashboard contract without browser dependencies", () => {
     expect(chart).toContain("calculateRsi");
     expect(chart).toContain("LineSeries");
     expect(chart).toContain("chart.addSeries(");
-    expect(chart).toContain("chart.removePane(1)");
+    expect(chart).toContain("visible: false");
+    expect(chart).toContain("rsiSeriesRef.current?.applyOptions");
+    expect(chart).not.toContain("chart.removePane(1)");
     expect(chart).toContain("regime-window-overlay");
     expect(chart).toContain("regime-chart-callout");
   });
@@ -127,7 +129,9 @@ describe("operations dashboard contract without browser dependencies", () => {
     expect(chart).toContain("minBarSpacing: minimumBarSpacing(chart, data.length)");
     expect(chart).toContain("chart.timeScale().width() / candleCount");
     expect(chart).toContain("to: data.length - 1");
-    expect(chart).toContain("visibleRange.from + insertedBefore");
+    expect(chart).toContain("visibleRange.from + offset");
+    expect(chart).toContain("previousIndexByTime");
+    expect(chart).toContain("Load earlier history");
     expect(chart).not.toMatch(/chart\.remove\(\);\s*\n\s*}, \[data/);
   });
 

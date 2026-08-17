@@ -689,9 +689,11 @@ function BackfillDetail({ overview }: { overview: Overview | null }) {
 function EventTimeline({
   events,
   stream,
+  error,
 }: {
   events: Event[];
   stream: Dashboard["stream"];
+  error: string | null;
 }) {
   return (
     <section className="timeline card" aria-labelledby="events-title">
@@ -701,6 +703,11 @@ function EventTimeline({
           Stream {stream}
         </span>
       </div>
+      {error ? (
+        <p className="empty" role="status">
+          Event timeline refresh failed; showing the last available events.
+        </p>
+      ) : null}
       {events.length ? (
         <ol>
           {events.slice(0, 10).map((event) => (
@@ -769,7 +776,14 @@ export function OperationsDashboard() {
 
   useEffect(() => {
     if (!indicatorSettingsLoaded) return;
-    window.localStorage.setItem(INDICATOR_STORAGE_KEY, JSON.stringify(indicators));
+    try {
+      window.localStorage.setItem(
+        INDICATOR_STORAGE_KEY,
+        JSON.stringify(indicators),
+      );
+    } catch {
+      // Persisting display preferences is optional.
+    }
   }, [indicatorSettingsLoaded, indicators]);
 
   const toggleIndicator = (indicator: keyof IndicatorVisibility) => {
@@ -805,7 +819,9 @@ export function OperationsDashboard() {
             interval={interval}
             source={dashboard.candles.at(-1)?.source ?? "Unavailable"}
             stale={dashboard.stale}
+            loading={dashboard.loading}
             canLoadOlder={dashboard.canLoadOlder}
+            historyRetentionCapped={dashboard.historyRetentionCapped}
             loadingOlder={dashboard.loadingOlder}
             historyError={dashboard.historyError}
             indicators={indicators}
@@ -817,7 +833,11 @@ export function OperationsDashboard() {
       </section>
 
       <BackfillDetail overview={dashboard.overview} />
-      <EventTimeline events={dashboard.events} stream={dashboard.stream} />
+      <EventTimeline
+        events={dashboard.events}
+        stream={dashboard.stream}
+        error={dashboard.eventsError}
+      />
     </main>
   );
 }

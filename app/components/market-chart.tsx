@@ -53,7 +53,9 @@ type MarketChartProps = {
   interval: ChartInterval;
   source: string;
   stale: boolean;
+  loading: boolean;
   canLoadOlder: boolean;
+  historyRetentionCapped: boolean;
   loadingOlder: boolean;
   historyError: string | null;
   indicators: IndicatorVisibility;
@@ -173,7 +175,9 @@ export function MarketChart({
   interval,
   source,
   stale,
+  loading,
   canLoadOlder,
+  historyRetentionCapped,
   loadingOlder,
   historyError,
   indicators,
@@ -296,6 +300,40 @@ export function MarketChart({
       lineWidth: 1,
       title: "BB lower",
     });
+    const rsiSeries = chart.addSeries(
+      LineSeries,
+      {
+        color: "#d590e8",
+        lineWidth: 2,
+        priceLineVisible: false,
+        lastValueVisible: true,
+        crosshairMarkerVisible: true,
+        title: "RSI 14",
+        visible: false,
+        autoscaleInfoProvider: () => ({
+          priceRange: { minValue: 0, maxValue: 100 },
+        }),
+      },
+      1,
+    );
+    rsiSeries.createPriceLine({
+      price: 70,
+      color: "#ed6a5e88",
+      lineStyle: LineStyle.Dashed,
+      lineWidth: 1,
+      axisLabelVisible: true,
+      title: "70",
+    });
+    rsiSeries.createPriceLine({
+      price: 30,
+      color: "#45c49a88",
+      lineStyle: LineStyle.Dashed,
+      lineWidth: 1,
+      axisLabelVisible: true,
+      title: "30",
+    });
+    rsiSeriesRef.current = rsiSeries;
+    chart.panes()[1]?.setHeight(0);
 
     volumeSeries.priceScale().applyOptions({
       scaleMargins: { top: 0.78, bottom: 0 },
@@ -399,45 +437,8 @@ export function MarketChart({
         : [],
     );
 
-    if (indicators.rsi && !rsiSeriesRef.current) {
-      const rsiSeries = chart.addSeries(
-        LineSeries,
-        {
-          color: "#d590e8",
-          lineWidth: 2,
-          priceLineVisible: false,
-          lastValueVisible: true,
-          crosshairMarkerVisible: true,
-          title: "RSI 14",
-          autoscaleInfoProvider: () => ({
-            priceRange: { minValue: 0, maxValue: 100 },
-          }),
-        },
-        1,
-      );
-      rsiSeries.createPriceLine({
-        price: 70,
-        color: "#ed6a5e88",
-        lineStyle: LineStyle.Dashed,
-        lineWidth: 1,
-        axisLabelVisible: true,
-        title: "70",
-      });
-      rsiSeries.createPriceLine({
-        price: 30,
-        color: "#45c49a88",
-        lineStyle: LineStyle.Dashed,
-        lineWidth: 1,
-        axisLabelVisible: true,
-        title: "30",
-      });
-      rsiSeriesRef.current = rsiSeries;
-      chart.panes()[1]?.setHeight(100);
-    } else if (!indicators.rsi && rsiSeriesRef.current) {
-      chart.removeSeries(rsiSeriesRef.current);
-      rsiSeriesRef.current = null;
-      if (chart.panes().length > 1) chart.removePane(1);
-    }
+    rsiSeriesRef.current?.applyOptions({ visible: indicators.rsi });
+    chart.panes()[1]?.setHeight(indicators.rsi ? 100 : 0);
     rsiSeriesRef.current?.setData(
       indicators.rsi ? lineData(data, indicatorData.rsi) : [],
     );
@@ -457,13 +458,19 @@ export function MarketChart({
       }
       fittedSelectionRef.current = selection;
     } else if (visibleRange && previousFirstTime !== undefined) {
-      const insertedBefore = data.findIndex(
-        (point) => point.time === previousFirstTime,
+      const previousIndexByTime = new Map(
+        previousData.map((point, index) => [point.time, index]),
       );
-      if (insertedBefore > 0) {
+      const sharedIndex = data.findIndex((point) =>
+        previousIndexByTime.has(point.time),
+      );
+      if (sharedIndex >= 0) {
+        const offset =
+          sharedIndex -
+          previousIndexByTime.get(data[sharedIndex]!.time)!;
         chart.timeScale().setVisibleLogicalRange({
-          from: visibleRange.from + insertedBefore,
-          to: visibleRange.to + insertedBefore,
+          from: visibleRange.from + offset,
+          to: visibleRange.to + offset,
         });
       }
     }
@@ -479,12 +486,16 @@ export function MarketChart({
 
   const summaryId = `chart-summary-${symbol}`;
   const accessibleCandles = candles.slice(-20);
-  const historyStatus = loadingOlder
+  const historyStatus = loading
+    ? "Loading candles…"
+    : loadingOlder
     ? "Loading earlier candles…"
     : historyError
       ? `Earlier candles unavailable: ${historyError}`
       : canLoadOlder
         ? "Scroll left to load earlier candles."
+        : historyRetentionCapped
+          ? "50,000-candle client retention limit reached."
         : "Oldest available candle reached.";
   const displayedRegime =
     indicators.regime &&
@@ -536,7 +547,7 @@ export function MarketChart({
           ))}
         </div>
       ) : null}
-      {data.length === 0 && (
+      {data.length === 0 && !loading && (
         <div className="chart-empty chart-empty-overlay" role="status">
           No valid {interval} candles are available for {symbol}.
           <span>Source: {source}</span>
@@ -550,9 +561,18 @@ export function MarketChart({
       <p className="chart-source">
         Source: {source} · {candles.length} candles · {historyStatus}
       </p>
-      <div id={summaryId} className="sr-only" aria-live="polite">
+      {(canLoadOlder || loadingOlder || historyError) && (
+        <button type="button" onClick={onLoadOlder} disabled={loadingOlder}>
+          {historyError
+            ? "Retry earlier history"
+            : loadingOlder
+              ? "Loading earlier history…"
+              : "Load earlier history"}
+        </button>
+      )}
+      <div id={summaryId} className="sr-only">
         <p>{`${symbol} latest ${accessibleCandles.length} ${interval} candles.`}</p>
-        <p>{historyStatus}</p>
+        <p aria-live="polite">{historyStatus}</p>
         {activeIndicators.length ? (
           <p>{`Selected indicators: ${activeIndicators.join(", ")}.`}</p>
         ) : null}
