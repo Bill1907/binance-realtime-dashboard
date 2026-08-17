@@ -4,9 +4,9 @@ import { resolve } from "node:path";
 
 import * as schema from "./schema";
 
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 export const CURRENT_MIGRATION_HASH =
-  "dc4642a9bcc3874e8b35d0d18c17499ef4e7383cb184c6c243a706887a8e59c6";
+  "3aaa9004f73807a638a554b6897583db661add6664a44624dc83fbc7c7a8e300";
 export type DatabaseMode = "collector" | "reader";
 
 export interface OpenDatabaseOptions {
@@ -86,11 +86,25 @@ export function openDatabase(options: OpenDatabaseOptions): OpenDatabase {
   );
 
   try {
+    // Configure the busy handler before any pragma or schema read. In
+    // particular, journal_mode needs a lock even when WAL is already active,
+    // so concurrent startup/read traffic must not fail before the handler is
+    // installed.
+    sqlite.exec(
+      options.mode === "collector"
+        ? "PRAGMA busy_timeout = 5000"
+        : "PRAGMA busy_timeout = 250",
+    );
+
     if (options.mode === "collector") {
-      sqlite.exec("PRAGMA journal_mode = WAL");
+      const journalMode = sqlite.query("PRAGMA journal_mode").get() as {
+        journal_mode: string;
+      } | null;
+      if (journalMode?.journal_mode.toLowerCase() !== "wal") {
+        sqlite.exec("PRAGMA journal_mode = WAL");
+      }
       sqlite.exec("PRAGMA synchronous = FULL");
       sqlite.exec("PRAGMA foreign_keys = ON");
-      sqlite.exec("PRAGMA busy_timeout = 5000");
       sqlite.exec("PRAGMA wal_autocheckpoint = 1000");
     } else {
       const journalMode = sqlite.query("PRAGMA journal_mode").get() as {
@@ -102,7 +116,6 @@ export function openDatabase(options: OpenDatabaseOptions): OpenDatabase {
         );
       }
       sqlite.exec("PRAGMA foreign_keys = ON");
-      sqlite.exec("PRAGMA busy_timeout = 250");
       sqlite.exec("PRAGMA query_only = ON");
     }
 

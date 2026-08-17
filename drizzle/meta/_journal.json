@@ -15,6 +15,13 @@
       "when": 1786931414404,
       "tag": "0001_yummy_mac_gargan",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1786978006716,
+      "tag": "0002_conscious_betty_ross",
+      "breakpoints": true
     }
   ]
 }

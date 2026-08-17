@@ -59,9 +59,15 @@ function parseLimit(value: string | null): number | null {
 
 function parseBefore(value: string | null): number | null | undefined {
   if (value === null) return undefined;
-
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(value)) {
+    return null;
+  }
   const timestamp = Date.parse(value);
-  return Number.isSafeInteger(timestamp) && timestamp >= 0 ? timestamp : null;
+  return Number.isSafeInteger(timestamp) &&
+    timestamp >= 0 &&
+    new Date(timestamp).toISOString() === value
+    ? timestamp
+    : null;
 }
 
 function isHistoricalInterval(
@@ -151,11 +157,21 @@ export async function GET(request: Request) {
       400,
     );
   }
+  const now = Date.now();
+  if (
+    before !== undefined &&
+    before > chartBucketStart(now, interval.data)
+  ) {
+    return error(
+      "invalid_cursor",
+      "before cannot be later than the current interval boundary",
+      400,
+    );
+  }
 
   let database: ReturnType<typeof openDatabase> | undefined;
   try {
     database = openDatabase({ mode: "reader" });
-    const now = Date.now();
     const currentMinute = minuteOpen(now);
     const currentBucket = chartBucketStart(now, interval.data);
     const duration = ChartIntervalMinutes[interval.data] * MINUTE_MS;

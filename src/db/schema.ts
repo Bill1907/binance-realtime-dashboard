@@ -1,4 +1,4 @@
-import { sql } from "drizzle-orm";
+import { sql, type SQL, type SQLWrapper } from "drizzle-orm";
 import {
   check,
   index,
@@ -11,6 +11,10 @@ import {
 export const SUPPORTED_SYMBOLS = ["BTCUSDT", "ETHUSDT"] as const;
 export const CANDLE_INTERVAL_MS = 60_000;
 export const MAX_PIPELINE_EVENTS = 1_000;
+
+function canonicalNonnegativeDecimal(value: SQLWrapper): SQL {
+  return sql`length(${value}) BETWEEN 1 AND 64 AND (${value} = '0' OR ${value} GLOB '0.*' OR ${value} GLOB '[1-9]*') AND ${value} NOT GLOB '*[^0-9.]*' AND ${value} NOT GLOB '*.*.*' AND ${value} NOT GLOB '*.'`;
+}
 
 export const candles = sqliteTable(
   "candles",
@@ -38,7 +42,11 @@ export const candles = sqliteTable(
     check("candles_symbol", sql`${table.symbol} IN ('BTCUSDT','ETHUSDT')`),
     check(
       "candles_minute",
-      sql`${table.openTime} >= 0 AND ${table.openTime} % 60000 = 0 AND ${table.closeTime} = ${table.openTime} + 59999`,
+      sql`typeof(${table.openTime}) = 'integer' AND typeof(${table.closeTime}) = 'integer' AND ${table.openTime} >= 0 AND ${table.openTime} % 60000 = 0 AND ${table.closeTime} = ${table.openTime} + 59999`,
+    ),
+    check(
+      "candles_integer_storage",
+      sql`typeof(${table.tradeCount}) = 'integer' AND typeof(${table.isClosed}) = 'integer' AND (${table.upstreamEventTime} IS NULL OR typeof(${table.upstreamEventTime}) = 'integer') AND typeof(${table.receivedAt}) = 'integer' AND typeof(${table.committedAt}) = 'integer' AND typeof(${table.createdAt}) = 'integer' AND typeof(${table.updatedAt}) = 'integer'`,
     ),
     check("candles_trade_count", sql`${table.tradeCount} >= 0`),
     check("candles_closed", sql`${table.isClosed} IN (0,1)`),
@@ -87,7 +95,14 @@ export const historicalCandles = sqliteTable(
       "historical_candles_interval",
       sql`${table.interval} IN ('4h','1d','1w')`,
     ),
-    check("historical_candles_open_time", sql`${table.openTime} >= 0`),
+    check(
+      "historical_candles_open_time",
+      sql`typeof(${table.openTime}) = 'integer' AND typeof(${table.closeTime}) = 'integer' AND ${table.openTime} >= 0`,
+    ),
+    check(
+      "historical_candles_integer_storage",
+      sql`typeof(${table.tradeCount}) = 'integer' AND typeof(${table.receivedAt}) = 'integer' AND typeof(${table.createdAt}) = 'integer' AND typeof(${table.updatedAt}) = 'integer'`,
+    ),
     check("historical_candles_trade_count", sql`${table.tradeCount} >= 0`),
     check(
       "historical_candles_bounds",
@@ -95,7 +110,7 @@ export const historicalCandles = sqliteTable(
     ),
     check(
       "historical_candles_decimal_text",
-      sql`length(${table.open}) BETWEEN 1 AND 64 AND length(${table.high}) BETWEEN 1 AND 64 AND length(${table.low}) BETWEEN 1 AND 64 AND length(${table.close}) BETWEEN 1 AND 64 AND length(${table.baseVolume}) BETWEEN 1 AND 64 AND length(${table.quoteVolume}) BETWEEN 1 AND 64`,
+      sql`${canonicalNonnegativeDecimal(table.open)} AND ${canonicalNonnegativeDecimal(table.high)} AND ${canonicalNonnegativeDecimal(table.low)} AND ${canonicalNonnegativeDecimal(table.close)} AND ${canonicalNonnegativeDecimal(table.baseVolume)} AND ${canonicalNonnegativeDecimal(table.quoteVolume)}`,
     ),
     check(
       "historical_candles_numeric_bounds",

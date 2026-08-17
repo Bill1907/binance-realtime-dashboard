@@ -26,6 +26,29 @@ afterEach(() => { db?.close(); clean(); Date.now=realNow; delete process.env.DAT
 
 describe("canonical read plane", () => {
  test("requires migrated identity and exact singleton rows for readiness", async () => { const { GET }=await import("../../app/api/health/[kind]/route"); const ready=await GET(new Request("http://x"),{params:Promise.resolve({kind:"ready"})}); expect(await ready.json()).toMatchObject({data:{status:"ready"},sequence:0}); db.query("DELETE FROM collector_symbol_state WHERE symbol='ETHUSDT'").run(); expect((await GET(new Request("http://x"),{params:Promise.resolve({kind:"ready"})})).status).toBe(503); });
+ test("rejects malformed decimal text and non-integer storage", () => {
+  const day = 1_440 * M;
+  expect(() =>
+    db.query(
+      `INSERT INTO historical_candles(
+         symbol, interval, open_time, close_time, open, high, low, close,
+         base_volume, quote_volume, trade_count, received_at, created_at,
+         updated_at
+       ) VALUES ('BTCUSDT', '1d', ?, ?, '1oops', '2', '1', '2',
+                 '1', '2', 1, ?, ?, ?)`,
+    ).run(now - day, now - 1, now, now, now),
+  ).toThrow();
+  expect(() =>
+    db.query(
+      `INSERT INTO candles(
+         symbol, open_time, close_time, open, high, low, close, base_volume,
+         quote_volume, trade_count, is_closed, source, received_at,
+         committed_at, created_at, updated_at
+       ) VALUES ('BTCUSDT', ?, ?, '1', '2', '1', '2', '1', '2', 1.5, 1,
+                 'REST', ?, ?, ?, ?)`,
+    ).run(now - M, now - 1, now, now, now, now),
+  ).toThrow();
+ });
  test("returns canonical candles/events and a single sequence snapshot", async () => { service(); candle("BTCUSDT",now-2*M,true,"1.000","2.500"); candle("BTCUSDT",now-M,true,"2.500","3.000"); candle("BTCUSDT",now,false,"3.000","4.000"); const eventTime=realNow(); for(let i=0;i<3;i++) db.query("INSERT INTO pipeline_events (severity,code,symbol,message,created_at) VALUES ('INFO',?,?,?,?)").run(`event-${i}`,"BTCUSDT",`event ${i}`,eventTime-i); db.query("UPDATE change_sequence SET sequence=42,committed_at=? WHERE id=1").run(now);
  const {GET:candles}=await import("../../app/api/candles/route"); const c=await (await candles(new Request("http://x?symbol=BTCUSDT&interval=1m"))).json() as {sequence:number;data:Array<{open:string;baseVolume:string;quoteVolume:string;tradeCount:string;isClosed:boolean}>}; expect(c).toMatchObject({sequence:42}); expect(c.data.map((x)=>x.open)).toEqual(["1.000","2.500","3.000"]); expect(c.data[2]).toMatchObject({baseVolume:"2",quoteVolume:"24",tradeCount:"3",isClosed:false}); expect(db.query("SELECT count(*) count FROM pipeline_events").get()).toEqual({count:3}); const {GET:events}=await import("../../app/api/events/route"); const e=await (await events(new Request("http://x?limit=2"))).json() as {data:Array<{type:string;severity:string;createdAt:string}>}; expect(e.data.map((x)=>x.type)).toEqual(["event-0","event-1"]); expect(e.data[0]).toMatchObject({severity:"INFO",createdAt:new Date(eventTime).toISOString()}); expect((await events(new Request("http://x?limit=101"))).status).toBe(400); });
  test("validates and aggregates selectable candle intervals", async () => {
@@ -175,6 +198,24 @@ describe("canonical read plane", () => {
       await GET(
         new Request(
           "http://x?symbol=BTCUSDT&interval=1d&before=2025-01-01T12:00:00.000Z",
+        ),
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await GET(
+        new Request(
+          `http://x?symbol=BTCUSDT&interval=1d&before=${encodeURIComponent(new Date(now + day).toISOString())}`,
+        ),
+      )
+    ).status,
+  ).toBe(400);
+  expect(
+    (
+      await GET(
+        new Request(
+          `http://x?symbol=BTCUSDT&interval=1d&before=${encodeURIComponent(new Date(now - day).toUTCString())}`,
         ),
       )
     ).status,

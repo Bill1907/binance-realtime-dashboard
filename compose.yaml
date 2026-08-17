@@ -10,7 +10,7 @@ services:
     environment:
       APP_UID: ${APP_UID:-1000}
       APP_GID: ${APP_GID:-1000}
-    command: ["sh", "-ec", "mkdir -p /data && chown \"$${APP_UID}:$${APP_GID}\" /data"]
+    command: ["sh", "-ec", "mkdir -p /data && chown -R \"$${APP_UID}:$${APP_GID}\" /data"]
     volumes:
       - sqlite-data:/data
     restart: "no"
@@ -79,6 +79,12 @@ services:
         condition: service_completed_successfully
     volumes:
       - sqlite-data:/data
+    healthcheck:
+      test: ["CMD", "bun", "-e", "import { Database } from 'bun:sqlite'; const database = new Database(process.env.DATABASE_PATH!, { readonly: true }); const state = database.query('SELECT phase, heartbeat_at FROM collector_service_state WHERE id = 1').get() as { phase: string; heartbeat_at: number | null } | null; database.close(); const age = state && typeof state.heartbeat_at === 'number' ? Date.now() - state.heartbeat_at : NaN; process.exit(state && !['ERROR', 'STOPPED'].includes(state.phase) && age >= 0 && age <= 30_000 ? 0 : 1);"]
+      interval: 15s
+      timeout: 3s
+      retries: 3
+      start_period: 30s
     restart: unless-stopped
     stop_grace_period: 30s
 
