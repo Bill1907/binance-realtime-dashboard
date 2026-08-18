@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      DATABASE_PATH: ${{ runner.temp }}/binance-dashboard-ci.sqlite
+      DATABASE_PATH: /tmp/binance-dashboard-ci.sqlite
       BINANCE_REST_BASE_URL: http://127.0.0.1:9999
       BINANCE_WS_BASE_URL: ws://127.0.0.1:9999
       SYMBOLS: BTCUSDT,ETHUSDT
